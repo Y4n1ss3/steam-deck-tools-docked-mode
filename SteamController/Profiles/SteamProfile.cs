@@ -4,6 +4,10 @@ namespace SteamController.Profiles
 {
     public sealed class SteamProfile : DefaultShortcutsProfile
     {
+        public SteamProfile()
+        {
+        }
+
         public override bool Selected(Context context)
         {
             return context.Enabled && context.SteamUsesController;
