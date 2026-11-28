@@ -58,5 +58,11 @@ namespace PowerControl
             get { return Instance.IsDEBUG; }
         }
 
+        public string InternalAudioDeviceId
+        {
+            get { return Get("InternalAudioDeviceId", ""); }
+            set { Set("InternalAudioDeviceId", value); }
+        }
+
     }
 }

@@ -548,6 +548,7 @@ namespace PowerControl
                 };
                 System.Diagnostics.Process.Start(startInfo);
                 await SetBluetoothEnabled(true);
+                await SwitchDefaultAudioOutput(toExternal: true);
             }
             else if (isExternalDisplayConnected == 0)
             {
@@ -556,6 +557,7 @@ namespace PowerControl
                 Log.TraceLine("Touchscreen enabled (no external display).");
                 System.Diagnostics.Process.Start(@"C:\SteamDeck32\DisplaySwitch.exe", "/internal");
                 await SetBluetoothEnabled(false);
+                await SwitchDefaultAudioOutput(toExternal: false);
             }
 
             profilesController.ApplyAutostartProfile();
@@ -564,6 +566,57 @@ namespace PowerControl
             {
                 rootMenu.Update();
             }));
+        }
+
+        /// <summary>
+        /// Forces the Windows default audio output to follow the external display connection state.
+        /// On disconnect, the surviving active render endpoint is captured as the "internal" (Deck
+        /// speakers) baseline. On connect, whichever active render endpoint is NOT that baseline is
+        /// treated as the external display's audio endpoint and made default.
+        /// Note: if another audio device (e.g. a Bluetooth headset) is active at the same time,
+        /// this heuristic can pick the wrong endpoint - it assumes exactly two candidates.
+        /// </summary>
+        private async Task SwitchDefaultAudioOutput(bool toExternal)
+        {
+            try
+            {
+                // Give Windows a moment to finish (re-)enumerating audio endpoints after the display change.
+                await Task.Delay(toExternal ? 2000 : 500);
+
+                var active = AudioManager.GetActiveRenderEndpoints();
+                var defaultId = AudioManager.GetDefaultRenderEndpointId();
+                foreach (var e in active)
+                    Log.TraceLine("AudioDiag active endpoint: {0} \"{1}\"{2}", e.Id, e.Name, e.Id == defaultId ? " [default]" : "");
+
+                var activeIds = active.Select(e => e.Id).ToList();
+
+                if (!toExternal)
+                {
+                    if (activeIds.Count == 1)
+                    {
+                        Settings.Default.InternalAudioDeviceId = activeIds[0];
+                        if (AudioManager.SetDefaultRenderEndpoint(activeIds[0]))
+                            Log.TraceLine("Switched default audio output back to internal (Deck) speakers.");
+                    }
+                    else
+                    {
+                        Log.TraceLine("AudioDiag: expected exactly 1 active endpoint on disconnect, got {0}. Skipping baseline capture.", activeIds.Count);
+                    }
+                    return;
+                }
+
+                var internalId = Settings.Default.InternalAudioDeviceId;
+                Log.TraceLine("AudioDiag: known internal id = \"{0}\"", internalId);
+                var externalId = activeIds.FirstOrDefault(id => id != internalId);
+                if (externalId != null && AudioManager.SetDefaultRenderEndpoint(externalId))
+                {
+                    Log.TraceLine("Switched default audio output to external display (id=\"{0}\").", externalId);
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.TraceException("Controller", ex);
+            }
         }
 
         private async void OnNetworkAddressChanged(object? sender, EventArgs e)

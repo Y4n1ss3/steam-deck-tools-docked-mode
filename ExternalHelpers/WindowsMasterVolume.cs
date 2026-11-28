@@ -384,6 +384,155 @@ namespace PowerControl.Helpers
 
         #endregion
 
+        #region Default Audio Output Device Switching
+
+        /// <summary>
+        /// Returns the device ids of all currently active audio render (playback) endpoints.
+        /// </summary>
+        public static List<string> GetActiveRenderEndpointIds()
+        {
+            return GetActiveRenderEndpoints().Select(e => e.Id).ToList();
+        }
+
+        /// <summary>
+        /// Returns id + friendly name of all currently active audio render (playback) endpoints.
+        /// </summary>
+        public static List<(string Id, string Name)> GetActiveRenderEndpoints()
+        {
+            var result = new List<(string Id, string Name)>();
+            IMMDeviceEnumerator deviceEnumerator = null;
+            IMMDeviceCollection collection = null;
+            try
+            {
+                deviceEnumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+                deviceEnumerator.EnumAudioEndpoints(EDataFlow.eRender, DEVICE_STATE_ACTIVE, out collection);
+                if (collection == null)
+                    return result;
+
+                collection.GetCount(out int count);
+                for (int i = 0; i < count; i++)
+                {
+                    IMMDevice device = null;
+                    try
+                    {
+                        collection.Item(i, out device);
+                        if (device == null)
+                            continue;
+
+                        device.GetId(out string id);
+                        if (String.IsNullOrEmpty(id))
+                            continue;
+
+                        result.Add((id, GetFriendlyName(device)));
+                    }
+                    finally
+                    {
+                        if (device != null) Marshal.ReleaseComObject(device);
+                    }
+                }
+
+                return result;
+            }
+            finally
+            {
+                if (collection != null) Marshal.ReleaseComObject(collection);
+                if (deviceEnumerator != null) Marshal.ReleaseComObject(deviceEnumerator);
+            }
+        }
+
+        private static readonly PROPERTYKEY PKEY_Device_FriendlyName = new PROPERTYKEY
+        {
+            fmtid = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"),
+            pid = 14
+        };
+
+        private static string GetFriendlyName(IMMDevice device)
+        {
+            IPropertyStore store = null;
+            try
+            {
+                if (device.OpenPropertyStore(0 /* STGM_READ */, out store) != 0 || store == null)
+                    return "";
+
+                var key = PKEY_Device_FriendlyName;
+                if (store.GetValue(ref key, out PROPVARIANT pv) != 0)
+                    return "";
+
+                return pv.p != IntPtr.Zero ? (Marshal.PtrToStringUni(pv.p) ?? "") : "";
+            }
+            catch
+            {
+                return "";
+            }
+            finally
+            {
+                if (store != null) Marshal.ReleaseComObject(store);
+            }
+        }
+
+        /// <summary>
+        /// Gets the device id of the current default render (playback) endpoint.
+        /// </summary>
+        public static string? GetDefaultRenderEndpointId()
+        {
+            IMMDeviceEnumerator deviceEnumerator = null;
+            IMMDevice device = null;
+            try
+            {
+                deviceEnumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+                deviceEnumerator.GetDefaultAudioEndpoint(EDataFlow.eRender, ERole.eMultimedia, out device);
+                if (device == null)
+                    return null;
+
+                device.GetId(out string id);
+                return id;
+            }
+            catch
+            {
+                return null;
+            }
+            finally
+            {
+                if (device != null) Marshal.ReleaseComObject(device);
+                if (deviceEnumerator != null) Marshal.ReleaseComObject(deviceEnumerator);
+            }
+        }
+
+        /// <summary>
+        /// Forces the given device id to become the default render (playback) endpoint,
+        /// for all roles. Uses the undocumented IPolicyConfig interface (same one used by
+        /// the Windows "Sound" control panel and most 3rd party audio-switcher tools).
+        /// </summary>
+        public static bool SetDefaultRenderEndpoint(string deviceId)
+        {
+            if (String.IsNullOrEmpty(deviceId))
+                return false;
+
+            IPolicyConfig policyConfig = null;
+            try
+            {
+                policyConfig = (IPolicyConfig)(new CPolicyConfigClient());
+
+                int hr1 = policyConfig.SetDefaultEndpoint(deviceId, ERole.eConsole);
+                int hr2 = policyConfig.SetDefaultEndpoint(deviceId, ERole.eMultimedia);
+                int hr3 = policyConfig.SetDefaultEndpoint(deviceId, ERole.eCommunications);
+
+                return hr1 == 0 || hr2 == 0 || hr3 == 0;
+            }
+            catch
+            {
+                return false;
+            }
+            finally
+            {
+                if (policyConfig != null) Marshal.ReleaseComObject(policyConfig);
+            }
+        }
+
+        private const uint DEVICE_STATE_ACTIVE = 0x00000001;
+
+        #endregion
+
     }
 
     #region Abstracted COM interfaces from Windows CoreAudio API
@@ -413,12 +562,23 @@ namespace PowerControl.Helpers
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     internal interface IMMDeviceEnumerator
     {
-        int NotImpl1();
+        [PreserveSig]
+        int EnumAudioEndpoints(EDataFlow dataFlow, uint dwStateMask, out IMMDeviceCollection ppDevices);
 
         [PreserveSig]
         int GetDefaultAudioEndpoint(EDataFlow dataFlow, ERole role, out IMMDevice ppDevice);
 
         // the rest is not implemented
+    }
+
+    [Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IMMDeviceCollection
+    {
+        [PreserveSig]
+        int GetCount(out int pcDevices);
+
+        [PreserveSig]
+        int Item(int nDevice, out IMMDevice ppDevice);
     }
 
     [Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -427,7 +587,72 @@ namespace PowerControl.Helpers
         [PreserveSig]
         int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
 
+        [PreserveSig]
+        int OpenPropertyStore(int stgmAccess, out IPropertyStore ppProperties);
+
+        [PreserveSig]
+        int GetId([MarshalAs(UnmanagedType.LPWStr)] out string ppstrId);
+
         // the rest is not implemented
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PROPERTYKEY
+    {
+        public Guid fmtid;
+        public int pid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct PROPVARIANT
+    {
+        public ushort vt;
+        public ushort wReserved1;
+        public ushort wReserved2;
+        public ushort wReserved3;
+        public IntPtr p;
+    }
+
+    [Guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPropertyStore
+    {
+        [PreserveSig]
+        int GetCount(out int cProps);
+
+        [PreserveSig]
+        int GetAt(int iProp, out PROPERTYKEY pkey);
+
+        [PreserveSig]
+        int GetValue(ref PROPERTYKEY key, out PROPVARIANT pv);
+
+        // SetValue, Commit not implemented
+    }
+
+    // Undocumented interface, used internally by the Windows "Sound" control panel
+    // and most 3rd party audio-switcher tools to change the default playback device.
+    [Guid("f8679f50-850a-41cf-9c72-430f290290c8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    internal interface IPolicyConfig
+    {
+        int NotImpl1(); // GetMixFormat
+        int NotImpl2(); // GetDeviceFormat
+        int NotImpl3(); // ResetDeviceFormat
+        int NotImpl4(); // SetDeviceFormat
+        int NotImpl5(); // GetProcessingPeriod
+        int NotImpl6(); // SetProcessingPeriod
+        int NotImpl7(); // GetShareMode
+        int NotImpl8(); // SetShareMode
+        int NotImpl9(); // GetPropertyValue
+        int NotImpl10(); // SetPropertyValue
+
+        [PreserveSig]
+        int SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string wszDeviceId, ERole eRole);
+
+        // the rest (SetEndpointVisibility) is not implemented
+    }
+
+    [ComImport, Guid("870af99c-171d-4f9e-af0d-e63df40c2bc9")]
+    internal class CPolicyConfigClient
+    {
     }
 
     [Guid("77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]

@@ -138,9 +138,9 @@ namespace SteamController
             contextMenu.Items.Add(new ToolStripSeparator());
 
             var hideCursorItem = new ToolStripMenuItem("Hide Cursor in Gamepad");
-            hideCursorItem.Click += delegate 
-            { 
-                Settings.Default.HideCursorInGamepadMode = !Settings.Default.HideCursorInGamepadMode; 
+            hideCursorItem.Click += delegate
+            {
+                Settings.Default.HideCursorInGamepadMode = !Settings.Default.HideCursorInGamepadMode;
                 UpdateCursorForProfile(context.CurrentProfile);
             };
             contextMenu.Opening += delegate { hideCursorItem.Checked = Settings.Default.HideCursorInGamepadMode; };
@@ -243,6 +243,8 @@ namespace SteamController
         {
             context.Tick();
 
+            UpdateCursorIdleState();
+
             var profile = context.CurrentProfile;
 
             if (!context.KeyboardMouseValid)
@@ -284,28 +286,46 @@ namespace SteamController
             using (context) { }
         }
 
+        private bool cursorHidingEligible = false;
+        private System.Drawing.Point? lastCursorPos = null;
+        private DateTime lastCursorMoveUtc = DateTime.MinValue;
+        private static readonly TimeSpan MouseIdleHideDelay = TimeSpan.FromSeconds(2);
+
         private void UpdateCursorForProfile(Profiles.Profile? profile)
         {
-            if (profile == null || !context.RequestEnable)
+            if (profile == null || !context.RequestEnable || profile.IsDesktop || !Settings.Default.HideCursorInGamepadMode)
             {
+                cursorHidingEligible = false;
                 ExternalHelpers.CursorHider.Show();
                 return;
             }
 
-            if (Settings.Default.HideCursorInGamepadMode)
+            // Don't hide immediately on entering gamepad mode; let the idle timer decide.
+            cursorHidingEligible = true;
+            lastCursorPos = Cursor.Position;
+            lastCursorMoveUtc = DateTime.UtcNow;
+            ExternalHelpers.CursorHider.Show();
+        }
+
+        private void UpdateCursorIdleState()
+        {
+            if (!cursorHidingEligible)
+                return;
+
+            var pos = Cursor.Position;
+            if (lastCursorPos is null || pos != lastCursorPos.Value)
             {
-                if (profile.IsDesktop)
-                {
-                    ExternalHelpers.CursorHider.Show();
-                }
-                else
-                {
-                    ExternalHelpers.CursorHider.Hide();
-                }
+                lastCursorPos = pos;
+                lastCursorMoveUtc = DateTime.UtcNow;
+                ExternalHelpers.CursorHider.Show(restorePosition: false);
+                return;
             }
-            else
+
+            if (DateTime.UtcNow - lastCursorMoveUtc >= MouseIdleHideDelay)
             {
-                ExternalHelpers.CursorHider.Show();
+                ExternalHelpers.CursorHider.Hide();
+                // Hide() snaps the cursor to a corner; track that so it isn't mistaken for movement.
+                lastCursorPos = Cursor.Position;
             }
         }
 

@@ -126,7 +126,7 @@ namespace ExternalHelpers
             }
         }
 
-        public static void Show()
+        public static void Show(bool restorePosition = true)
         {
             lock (_lock)
             {
@@ -137,11 +137,11 @@ namespace ExternalHelpers
                 {
                     SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, SPIF_SENDWININICHANGE);
 
-                    if (_hasSavedPoint)
+                    if (restorePosition && _hasSavedPoint)
                     {
                         SetCursorPos(_savedPoint.X, _savedPoint.Y);
-                        _hasSavedPoint = false;
                     }
+                    _hasSavedPoint = false;
 
                     _isHidden = false;
                 }
