@@ -303,6 +303,18 @@ namespace SteamController
             return false;
         }
 
+        // The Xbox/system "Guide" button is deliberately not exposed via the public
+        // Windows.Gaming.Input.Gamepad API. Its raw HID button index isn't standardized,
+        // so known devices are listed here as we learn them; unknown devices just won't
+        // forward a Guide press (everything else still works through the Gamepad API).
+        private static int? KnownGuideButtonIndex(ushort vendorId, ushort productId)
+        {
+            if (vendorId == 0x18D1 && productId == 0x9400) // Google Stadia Controller
+                return 8;
+
+            return null;
+        }
+
         private void ExternalGamepadPassthrough()
         {
             // Only active in controller mode (not desktop) and when OSD is hidden
@@ -348,26 +360,51 @@ namespace SteamController
                     }
                     targetX360.Connected = true;
 
-                    // --- Buttons ---
-                    bool isStadia = raw.HardwareVendorId == 0x18D1 && raw.HardwareProductId == 0x9400;
+                    static short ToAxisSigned(double v) =>
+                        (short)Math.Clamp(v * 32767, short.MinValue, short.MaxValue);
+                    static short ToTrigger(double v) =>
+                        (short)Math.Clamp(v * 32767, 0, short.MaxValue);
 
-                    if (isStadia)
+                    // Prefer the public Windows.Gaming.Input.Gamepad reading when available: Windows
+                    // (or the device's own driver) resolves button/axis semantics correctly for any
+                    // XInput-compatible pad (Xbox, DualSense, 8BitDo, Stadia, ...) - no per-model
+                    // index guessing needed. Only fall back to raw DirectInput-order guessing for
+                    // devices Windows doesn't recognize as a standard gamepad.
+                    Windows.Gaming.Input.Gamepad? wgiGamepad = null;
+                    try { wgiGamepad = Windows.Gaming.Input.Gamepad.FromGameController(raw); } catch { }
+
+                    if (wgiGamepad != null)
                     {
-                        // Stadia DirectInput mapping
-                        if (buttons.Length > 0) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.A] = buttons[0];
-                        if (buttons.Length > 1) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.B] = buttons[1];
-                        if (buttons.Length > 2) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.X] = buttons[2];
-                        if (buttons.Length > 3) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Y] = buttons[3];
-                        if (buttons.Length > 4) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.LeftShoulder] = buttons[4];
-                        if (buttons.Length > 5) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.RightShoulder] = buttons[5];
-                        if (buttons.Length > 6) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Back] = buttons[6];
-                        if (buttons.Length > 7) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Start] = buttons[7];
-                        if (buttons.Length > 9) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.LeftThumb] = buttons[9];
-                        if (buttons.Length > 10) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.RightThumb] = buttons[10];
+                        var reading = wgiGamepad.GetCurrentReading();
+                        var b = reading.Buttons;
 
-                        // 8 is Stadia, 11 is Assistant, 12 is Capture
-                        bool guidePressed = (buttons.Length > 8 && buttons[8]);
-                        
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.A] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.A);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.B] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.B);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.X] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.X);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Y] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.Y);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.LeftShoulder] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.LeftShoulder);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.RightShoulder] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.RightShoulder);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Back] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.View);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Start] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.Menu);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.LeftThumb] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.LeftThumbstick);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.RightThumb] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.RightThumbstick);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Up] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadUp);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Down] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadDown);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Left] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadLeft);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Right] = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadRight);
+
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.LeftThumbX] = ToAxisSigned(reading.LeftThumbstickX);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.LeftThumbY] = ToAxisSigned(reading.LeftThumbstickY);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.RightThumbX] = ToAxisSigned(reading.RightThumbstickX);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.RightThumbY] = ToAxisSigned(reading.RightThumbstickY);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Slider.LeftTrigger] = ToTrigger(reading.LeftTrigger);
+                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Slider.RightTrigger] = ToTrigger(reading.RightTrigger);
+
+                        // The Guide/system button is deliberately not exposed by the public Gamepad
+                        // API, so it has to be read from the raw HID report. Its position is not
+                        // standardized across devices - known ones are listed here as we learn them.
+                        int? guideButtonIndex = KnownGuideButtonIndex(raw.HardwareVendorId, raw.HardwareProductId);
+                        bool guidePressed = guideButtonIndex is int gi && buttons.Length > gi && buttons[gi];
                         if (guidePressed)
                             targetX360.Overwrite(Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Guide, true, 100);
                         else
@@ -375,7 +412,8 @@ namespace SteamController
                     }
                     else
                     {
-                        // Generic mapping
+                        // Fallback for devices Windows doesn't recognize as a standard gamepad:
+                        // best-effort mapping assuming a common DirectInput-style button/axis order.
                         if (buttons.Length > 0) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.A] = buttons[0];
                         if (buttons.Length > 1) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.B] = buttons[1];
                         if (buttons.Length > 2) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.X] = buttons[2];
@@ -386,53 +424,49 @@ namespace SteamController
                         if (buttons.Length > 7) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Start] = buttons[7];
                         if (buttons.Length > 8) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.LeftThumb] = buttons[8];
                         if (buttons.Length > 9) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.RightThumb] = buttons[9];
-                        if (buttons.Length > 10) 
+                        if (buttons.Length > 10)
                         {
                             if (buttons[10]) targetX360.Overwrite(Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Guide, true, 100);
                             else targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Guide] = false;
                         }
+
+                        if (switches.Length > 0)
+                        {
+                            var d = switches[0];
+                            targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Up] =
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.Up ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight;
+                            targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Down] =
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.Down ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
+                            targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Left] =
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.Left ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft;
+                            targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Right] =
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.Right ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight ||
+                                d == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
+                        }
+
+                        // Axes: [0.0, 1.0] centered at 0.5 -> [-32767, 32767]
+                        static short ToAxis(double v) =>
+                            (short)Math.Clamp((v - 0.5) * 2.0 * 32767, short.MinValue, short.MaxValue);
+                        static short ToAxisInv(double v) =>
+                            (short)Math.Clamp((0.5 - v) * 2.0 * 32767, short.MinValue, short.MaxValue);
+
+                        if (axes.Length > 0) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.LeftThumbX] = ToAxis(axes[0]);
+                        if (axes.Length > 1) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.LeftThumbY] = ToAxisInv(axes[1]);
+                        if (axes.Length > 2) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.RightThumbX] = ToAxis(axes[2]);
+                        if (axes.Length > 3) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.RightThumbY] = ToAxisInv(axes[3]);
+                        if (axes.Length > 4) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Slider.RightTrigger] = ToTrigger(axes[4]);
+                        if (axes.Length > 5) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Slider.LeftTrigger] = ToTrigger(axes[5]);
                     }
-
-                    // --- D-pad via switch ---
-                    if (switches.Length > 0)
-                    {
-                        var d = switches[0];
-                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Up] =
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.Up ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight;
-                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Down] =
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.Down ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
-                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Left] =
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.Left ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft;
-                        targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Button.Right] =
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.Right ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight ||
-                            d == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
-                    }
-
-                    // --- Axes : [0.0, 1.0] centered at 0.5 → [-32767, 32767] ---
-                    static short ToAxis(double v) =>
-                        (short)Math.Clamp((v - 0.5) * 2.0 * 32767, short.MinValue, short.MaxValue);
-                    static short ToAxisInv(double v) =>
-                        (short)Math.Clamp((0.5 - v) * 2.0 * 32767, short.MinValue, short.MaxValue);
-                    static short ToTrigger(double v) =>
-                        (short)Math.Clamp(v * 32767, 0, short.MaxValue);
-
-                    if (axes.Length > 0) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.LeftThumbX] = ToAxis(axes[0]);
-                    if (axes.Length > 1) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.LeftThumbY] = ToAxisInv(axes[1]);
-                    if (axes.Length > 2) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.RightThumbX] = ToAxis(axes[2]);
-                    if (axes.Length > 3) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Axis.RightThumbY] = ToAxisInv(axes[3]);
-                    if (axes.Length > 4) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Slider.RightTrigger] = ToTrigger(axes[4]);
-                    if (axes.Length > 5) targetX360[Nefarius.ViGEm.Client.Targets.Xbox360.Xbox360Slider.LeftTrigger] = ToTrigger(axes[5]);
 
                     try
                     {
-                        var wgiGamepad = Windows.Gaming.Input.Gamepad.FromGameController(raw);
                         if (wgiGamepad != null)
                         {
                             if (VibrationEnabled && (targetX360.FeedbackLargeMotor.HasValue || targetX360.FeedbackSmallMotor.HasValue))
@@ -494,11 +528,64 @@ namespace SteamController
                     var axes = new double[raw.AxisCount];
                     raw.GetCurrentReading(buttons, switches, axes);
 
+                    // Prefer the public Windows.Gaming.Input.Gamepad reading (reliable for any
+                    // XInput-compatible pad), fall back to a raw DirectInput-order guess otherwise.
+                    // Sticks use "+ = right/down" throughout this function (matches mouse/scroll math below).
+                    bool btnA, btnB, btnX, btnY, btnL1, btnR1, btnSelect, btnStart;
+                    bool dpadUp, dpadDown, dpadLeft, dpadRight;
+                    double stickLX, stickLY, stickRX, stickRY;
+
+                    Windows.Gaming.Input.Gamepad? wgiGamepad = null;
+                    try { wgiGamepad = Windows.Gaming.Input.Gamepad.FromGameController(raw); } catch { }
+
+                    if (wgiGamepad != null)
+                    {
+                        var r = wgiGamepad.GetCurrentReading();
+                        var b = r.Buttons;
+                        btnA = b.HasFlag(Windows.Gaming.Input.GamepadButtons.A);
+                        btnB = b.HasFlag(Windows.Gaming.Input.GamepadButtons.B);
+                        btnX = b.HasFlag(Windows.Gaming.Input.GamepadButtons.X);
+                        btnY = b.HasFlag(Windows.Gaming.Input.GamepadButtons.Y);
+                        btnL1 = b.HasFlag(Windows.Gaming.Input.GamepadButtons.LeftShoulder);
+                        btnR1 = b.HasFlag(Windows.Gaming.Input.GamepadButtons.RightShoulder);
+                        btnSelect = b.HasFlag(Windows.Gaming.Input.GamepadButtons.View);
+                        btnStart = b.HasFlag(Windows.Gaming.Input.GamepadButtons.Menu);
+                        dpadUp = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadUp);
+                        dpadDown = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadDown);
+                        dpadLeft = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadLeft);
+                        dpadRight = b.HasFlag(Windows.Gaming.Input.GamepadButtons.DPadRight);
+                        stickLX = r.LeftThumbstickX;
+                        stickLY = -r.LeftThumbstickY; // WGI: +1 = up; this function wants +1 = down
+                        stickRX = r.RightThumbstickX;
+                        stickRY = -r.RightThumbstickY;
+                    }
+                    else
+                    {
+                        btnA = buttons.Length > 0 && buttons[0];
+                        btnB = buttons.Length > 1 && buttons[1];
+                        btnX = buttons.Length > 2 && buttons[2];
+                        btnY = buttons.Length > 3 && buttons[3];
+                        btnL1 = buttons.Length > 4 && buttons[4];
+                        btnR1 = buttons.Length > 5 && buttons[5];
+                        btnSelect = buttons.Length > 6 && buttons[6];
+                        btnStart = buttons.Length > 7 && buttons[7];
+
+                        var d = switches.Length > 0 ? switches[0] : Windows.Gaming.Input.GameControllerSwitchPosition.Center;
+                        dpadUp = d == Windows.Gaming.Input.GameControllerSwitchPosition.Up || d == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft || d == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight;
+                        dpadDown = d == Windows.Gaming.Input.GameControllerSwitchPosition.Down || d == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft || d == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
+                        dpadLeft = d == Windows.Gaming.Input.GameControllerSwitchPosition.Left || d == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft || d == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft;
+                        dpadRight = d == Windows.Gaming.Input.GameControllerSwitchPosition.Right || d == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight || d == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
+
+                        stickLX = axes.Length > 0 ? (axes[0] - 0.5) * 2.0 : 0.0;
+                        stickLY = axes.Length > 1 ? (axes[1] - 0.5) * 2.0 : 0.0;
+                        stickRX = axes.Length > 2 ? (axes[2] - 0.5) * 2.0 : 0.0;
+                        stickRY = axes.Length > 3 ? (axes[3] - 0.5) * 2.0 : 0.0;
+                    }
+
                     string gamepadId = GetGamepadId(raw);
 
                     // --- 1. Select Hold Shortcut (Always Active) ---
-                    // Button 6 is View/Select on standard Xbox controllers
-                    bool selectPressed = buttons.Length > 6 && buttons[6];
+                    bool selectPressed = btnSelect;
                     lastSelectStates.TryGetValue(gamepadId, out bool lastSelectPressed);
 
                     if (isOsdVisible)
@@ -544,8 +631,7 @@ namespace SteamController
                     lastSelectStates[gamepadId] = selectPressed;
 
                     // --- 1.1 Start Hold Shortcut (Switch between Desktop and Controller Profiles) ---
-                    // Button 7 is Menu/Start on standard Xbox controllers
-                    bool startPressed = buttons.Length > 7 && buttons[7];
+                    bool startPressed = btnStart;
 
                     if (startPressed)
                     {
@@ -582,20 +668,6 @@ namespace SteamController
                     // --- 2. D-pad Navigation (Active when OSD is visible) ---
                     if (isOsdVisible)
                     {
-                        var dpadState = switches.Length > 0 ? switches[0] : Windows.Gaming.Input.GameControllerSwitchPosition.Center;
-                        bool dpadUp = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Up ||
-                                      dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
-                                      dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight;
-                        bool dpadDown = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Down ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
-                        bool dpadLeft = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Left ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft;
-                        bool dpadRight = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Right ||
-                                         dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight ||
-                                         dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight;
-
                         lastDpadUpStates.TryGetValue(gamepadId, out bool lastUp);
                         if (dpadUp && !lastUp)
                             Keyboard.KeyPress(new WindowsInput.VirtualKeyCode[] { WindowsInput.VirtualKeyCode.LCONTROL, WindowsInput.VirtualKeyCode.LWIN }, WindowsInput.VirtualKeyCode.NUMPAD8);
@@ -620,30 +692,21 @@ namespace SteamController
                     // --- 2.5 Global Select Modifiers (Active outside OSD) ---
                     if (isPrimaryGamepad && selectPressed && !isOsdVisible)
                     {
-                        var dpadState = switches.Length > 0 ? switches[0] : Windows.Gaming.Input.GameControllerSwitchPosition.Center;
-                        bool dpadUpPressed = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Up ||
-                                      dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
-                                      dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight;
-                        bool dpadDownPressed = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Down ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
-                        bool dpadLeftPressed = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Left ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpLeft ||
-                                        dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownLeft;
-                        bool dpadRightPressed = dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.Right ||
-                                         dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.UpRight ||
-                                         dpadState == Windows.Gaming.Input.GameControllerSwitchPosition.DownRight;
+                        bool dpadUpPressed = dpadUp;
+                        bool dpadDownPressed = dpadDown;
+                        bool dpadLeftPressed = dpadLeft;
+                        bool dpadRightPressed = dpadRight;
 
                         lastDpadUpStates.TryGetValue(gamepadId, out bool lastUp);
                         if (dpadUpPressed && !lastUp)
                         {
                             Keyboard.KeyPress(new WindowsInput.VirtualKeyCode[] { WindowsInput.VirtualKeyCode.LMENU }, WindowsInput.VirtualKeyCode.RETURN);
                             // Cancel the 3-second hold for OSD if a combo was used
-                            selectHoldTriggered[gamepadId] = true; 
+                            selectHoldTriggered[gamepadId] = true;
                         }
                         lastDpadUpStates[gamepadId] = dpadUpPressed;
 
-                        bool startBtnPressed = buttons.Length > 7 && buttons[7];
+                        bool startBtnPressed = btnStart;
                         lastStartBtnStates.TryGetValue(gamepadId, out bool lastStartBtn);
                         if (startBtnPressed && !lastStartBtn)
                         {
@@ -676,7 +739,7 @@ namespace SteamController
                         }
                         lastDpadRightStates[gamepadId] = dpadRightPressed;
 
-                        bool r1Pressed = buttons.Length > 5 && buttons[5];
+                        bool r1Pressed = btnR1;
                         lastR1States.TryGetValue(gamepadId, out bool lastR1);
                         if (r1Pressed && !lastR1)
                         {
@@ -685,7 +748,7 @@ namespace SteamController
                         }
                         lastR1States[gamepadId] = r1Pressed;
 
-                        bool l1Pressed = buttons.Length > 4 && buttons[4];
+                        bool l1Pressed = btnL1;
                         lastL1States.TryGetValue(gamepadId, out bool lastL1);
                         if (l1Pressed && !lastL1)
                         {
@@ -694,7 +757,7 @@ namespace SteamController
                         }
                         lastL1States[gamepadId] = l1Pressed;
 
-                        bool yPressed = buttons.Length > 3 && buttons[3];
+                        bool yPressed = btnY;
                         lastButtonYStates.TryGetValue(gamepadId, out bool lastY);
                         if (yPressed && !lastY)
                         {
@@ -703,7 +766,7 @@ namespace SteamController
                         }
                         lastButtonYStates[gamepadId] = yPressed;
 
-                        bool xPressed = buttons.Length > 2 && buttons[2];
+                        bool xPressed = btnX;
                         lastButtonXStates.TryGetValue(gamepadId, out bool lastX);
                         if (xPressed && !lastX)
                         {
@@ -712,7 +775,7 @@ namespace SteamController
                         }
                         lastButtonXStates[gamepadId] = xPressed;
 
-                        bool bPressed = buttons.Length > 1 && buttons[1];
+                        bool bPressed = btnB;
                         lastButtonBStates.TryGetValue(gamepadId, out bool lastB);
                         if (bPressed && !lastB)
                         {
@@ -728,9 +791,9 @@ namespace SteamController
                         // Custom Select Modifiers for Desktop
                         if (selectPressed)
                         {
-                            bool r1Pressed = buttons.Length > 5 && buttons[5];
-                            bool yPressed = buttons.Length > 3 && buttons[3];
-                            bool startBtnPressed = buttons.Length > 7 && buttons[7]; // Not to be confused with startHold
+                            bool r1Pressed = btnR1;
+                            bool yPressed = btnY;
+                            bool startBtnPressed = btnStart; // Not to be confused with startHold
 
                             lastR1States.TryGetValue(gamepadId, out bool lastR1);
                             if (r1Pressed && !lastR1) Keyboard.KeyPress(WindowsInput.VirtualKeyCode.LMENU, WindowsInput.VirtualKeyCode.TAB);
@@ -749,9 +812,9 @@ namespace SteamController
                             continue;
                         }
 
-                        // Left Stick (axes[0] and axes[1])
-                        double rawX = axes.Length > 0 ? (axes[0] - 0.5) * 2.0 : 0.0;
-                        double rawY = axes.Length > 1 ? (axes[1] - 0.5) * 2.0 : 0.0;
+                        // Left Stick
+                        double rawX = stickLX;
+                        double rawY = stickLY;
 
                         double deadzone = 0.10;
                         double x = 0.0;
@@ -778,9 +841,9 @@ namespace SteamController
                             Mouse.MoveBy(deltaX, deltaY);
                         }
 
-                        // Right Stick (axes[2] and axes[3]) for scrolling
-                        double rawScrollX = axes.Length > 2 ? (axes[2] - 0.5) * 2.0 : 0.0;
-                        double rawScrollY = axes.Length > 3 ? (axes[3] - 0.5) * 2.0 : 0.0;
+                        // Right Stick for scrolling
+                        double rawScrollX = stickRX;
+                        double rawScrollY = stickRY;
                         double scrollX = 0.0;
                         double scrollY = 0.0;
                         
@@ -791,18 +854,18 @@ namespace SteamController
                         if (scrollX != 0.0) Mouse.HorizontalScroll(scrollX * scrollSpeed * deltaTime);
                         if (scrollY != 0.0) Mouse.VerticalScroll(-scrollY * scrollSpeed * deltaTime * (double)Settings.Default.ScrollDirection);
 
-                        // Button A (buttons[0]) -> Left Click, Button B (buttons[1]) -> Right Click
-                        if (buttons.Length > 0 && buttons[0])
+                        // Button A -> Left Click, Button B -> Right Click
+                        if (btnA)
                         {
                             Mouse[Devices.MouseController.Button.Left] = true;
                         }
-                        if (buttons.Length > 1 && buttons[1])
+                        if (btnB)
                         {
                             Mouse[Devices.MouseController.Button.Right] = true;
                         }
 
-                        // Button X (buttons[2]) -> Toggle Windows touch keyboard
-                        bool xPressed = buttons.Length > 2 && buttons[2];
+                        // Button X -> Toggle Windows touch keyboard
+                        bool xPressed = btnX;
                         lastButtonXStates.TryGetValue(gamepadId, out bool lastXState);
                         if (xPressed && !lastXState)
                         {
