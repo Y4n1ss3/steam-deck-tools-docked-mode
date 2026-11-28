@@ -32,7 +32,7 @@ This project provides the following applications:
 ## Recent Features (Docked Mode)
 
 The following features have been recently added to improve the docked experience:
-- **External Gamepad Support:** External gamepad passthrough is fully supported with dedicated shortcuts and desktop emulation.
+- **External Gamepad Support:** External gamepad passthrough is fully supported with dedicated shortcuts and desktop emulation, and works generically with any XInput-compatible controller (Xbox, DualSense, 8BitDo, Google Stadia, ...) via the Windows.Gaming.Input API - no per-model configuration needed.
   - **Desktop Mode & Mouse Emulation**: When in Desktop Mode (and OSD is not visible), your external gamepad acts as a mouse:
     - **Left Stick**: Move the mouse cursor.
     - **Button A**: Left Click.
@@ -45,6 +45,8 @@ The following features have been recently added to improve the docked experience
     - **Hold Select (View) for 3s**: Toggle the OSD (On-Screen Display). A single press closes it if it's already open.
     - **Hold Start (Menu) for 3s**: Toggle between Desktop and Controller profiles.
     - **D-Pad (while OSD is active)**: Navigate and switch profiles using D-Pad directions.
+- **Cursor Auto-Hide:** In Gamepad mode, the mouse cursor hides automatically and reappears instantly if a real mouse is moved, hiding again after a couple seconds of inactivity. Toggle via the "Hide Cursor in Gamepad" tray menu item.
+- **Automatic Audio Output Switching:** The default Windows audio output now follows the external display - switching to it on connect, and back to the Deck's own speakers on disconnect.
 - **GeForce Now Integration:** Automatic detection for GeForce Now profiles.
 - **State Checking:** Network and display states are properly checked automatically upon resuming from sleep or starting PowerControl.
 - **Performance Improvements:** Improved mutex acquisition for PowerControl and forced visual updates for TDP changes.
