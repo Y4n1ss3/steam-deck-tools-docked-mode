@@ -317,15 +317,13 @@ namespace SteamController
             {
                 lastCursorPos = pos;
                 lastCursorMoveUtc = DateTime.UtcNow;
-                ExternalHelpers.CursorHider.Show(restorePosition: false);
+                ExternalHelpers.CursorHider.Show();
                 return;
             }
 
             if (DateTime.UtcNow - lastCursorMoveUtc >= MouseIdleHideDelay)
             {
                 ExternalHelpers.CursorHider.Hide();
-                // Hide() snaps the cursor to a corner; track that so it isn't mistaken for movement.
-                lastCursorPos = Cursor.Position;
             }
         }
 

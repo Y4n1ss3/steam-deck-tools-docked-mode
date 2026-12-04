@@ -22,19 +22,6 @@ namespace ExternalHelpers
         [DllImport("user32.dll", EntryPoint = "CopyImage", SetLastError = true)]
         private static extern IntPtr CopyImage(IntPtr handle, uint un1, int n1, int n2, uint un2);
 
-        [DllImport("user32.dll")]
-        private static extern bool GetCursorPos(out POINT lpPoint);
-
-        [DllImport("user32.dll")]
-        private static extern bool SetCursorPos(int X, int Y);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT
-        {
-            public int X;
-            public int Y;
-        }
-
         private const uint SPI_SETCURSORS = 0x0057;
         private const uint SPIF_SENDWININICHANGE = 0x02;
         private const uint IMAGE_CURSOR = 2;
@@ -59,8 +46,6 @@ namespace ExternalHelpers
 
         private static readonly object _lock = new object();
         private static bool _isHidden = false;
-        private static POINT _savedPoint;
-        private static bool _hasSavedPoint = false;
 
         static CursorHider()
         {
@@ -87,12 +72,6 @@ namespace ExternalHelpers
 
                 try
                 {
-                    if (GetCursorPos(out POINT pt))
-                    {
-                        _savedPoint = pt;
-                        _hasSavedPoint = true;
-                    }
-
                     // 32x32 transparent monochrome cursor:
                     // AND plane = all 0xFF, XOR plane = all 0x00
                     byte[] andMask = new byte[128];
@@ -115,8 +94,6 @@ namespace ExternalHelpers
                         DestroyCursor(blankCursor);
                     }
 
-                    // Move cursor to bottom-right corner to avoid lingering hover events
-                    SetCursorPos(32767, 32767);
                     _isHidden = true;
                 }
                 catch (Exception ex)
@@ -126,7 +103,7 @@ namespace ExternalHelpers
             }
         }
 
-        public static void Show(bool restorePosition = true)
+        public static void Show()
         {
             lock (_lock)
             {
@@ -136,13 +113,6 @@ namespace ExternalHelpers
                 try
                 {
                     SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, SPIF_SENDWININICHANGE);
-
-                    if (restorePosition && _hasSavedPoint)
-                    {
-                        SetCursorPos(_savedPoint.X, _savedPoint.Y);
-                    }
-                    _hasSavedPoint = false;
-
                     _isHidden = false;
                 }
                 catch (Exception ex)
@@ -162,11 +132,6 @@ namespace ExternalHelpers
                 try
                 {
                     SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, SPIF_SENDWININICHANGE);
-                    if (_hasSavedPoint)
-                    {
-                        SetCursorPos(_savedPoint.X, _savedPoint.Y);
-                        _hasSavedPoint = false;
-                    }
                 }
                 catch { }
                 finally
