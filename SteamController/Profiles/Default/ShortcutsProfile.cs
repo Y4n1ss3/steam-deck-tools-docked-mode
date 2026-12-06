@@ -20,12 +20,21 @@ namespace SteamController.Profiles.Default
                 return Status.Done;
             }
 
-            // Hold options for 3 seconds to switch to desktop-mode
+            // Hold options for 3 seconds to toggle between Desktop and controller mode
             if (c.Steam.BtnOptions.HoldOnce(HoldToSwitchDesktop, ShortcutConsumed))
             {
-                // Always Desktop here, regardless of Settings.DefaultProfile (which governs
-                // the automatic fallback elsewhere, e.g. when a game closes).
-                c.SelectProfile("Desktop", true);
+                if (c.CurrentProfile is Profiles.Predefined.DesktopProfile)
+                {
+                    // Currently Desktop -> switch to the (last used) controller profile
+                    c.SelectNext();
+                }
+                else
+                {
+                    // Currently in controller mode -> switch to Desktop, regardless of
+                    // Settings.DefaultProfile (which governs the automatic fallback
+                    // elsewhere, e.g. when a game closes).
+                    c.SelectProfile("Desktop", true);
+                }
                 return Status.Done;
             }
 
