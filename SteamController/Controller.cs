@@ -195,24 +195,7 @@ namespace SteamController
             context.ProfileChanged += (profile) =>
             {
                 UpdateCursorForProfile(profile);
-
-                try
-                {
-                    new Microsoft.Toolkit.Uwp.Notifications.ToastContentBuilder()
-                        .AddText(TitleWithVersion)
-                        .AddText(String.Format("Selected profile: {0}", profile.Name))
-                        .Show();
-                }
-                catch
-                {
-                    // Fallback
-                    notifyIcon.ShowBalloonTip(
-                        1000,
-                        TitleWithVersion,
-                        String.Format("Selected profile: {0}", profile.Name),
-                        ToolTipIcon.Info
-                    );
-                }
+                CustomNotification.Show(TitleWithVersion, String.Format("Selected profile: {0}", profile.Name));
             };
 
             SetupSteam(false);

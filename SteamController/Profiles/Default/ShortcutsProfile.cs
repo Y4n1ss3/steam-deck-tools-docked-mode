@@ -6,7 +6,6 @@ namespace SteamController.Profiles.Default
     {
         public const String ShortcutConsumed = "ShortcutsProfile";
         public readonly TimeSpan HoldForShorcuts = TimeSpan.FromMilliseconds(200);
-        private readonly TimeSpan HoldToSwitchProfile = TimeSpan.FromSeconds(1);
         private readonly TimeSpan HoldToSwitchDesktop = TimeSpan.FromSeconds(3);
 
         public override Status Run(Context c)
@@ -21,14 +20,8 @@ namespace SteamController.Profiles.Default
                 return Status.Done;
             }
 
-            // Hold options for 1s to use next profile, or 3 seconds to switch to desktop-mode
-            if (c.Steam.BtnOptions.HoldOnce(HoldToSwitchProfile, ShortcutConsumed))
-            {
-                if (!c.SelectNext())
-                    c.BackToDefault();
-                return Status.Done;
-            }
-            else if (c.Steam.BtnOptions.HoldChain(HoldToSwitchDesktop, ShortcutConsumed, "SwitchToDesktop"))
+            // Hold options for 3 seconds to switch to desktop-mode
+            if (c.Steam.BtnOptions.HoldOnce(HoldToSwitchDesktop, ShortcutConsumed))
             {
                 // Always Desktop here, regardless of Settings.DefaultProfile (which governs
                 // the automatic fallback elsewhere, e.g. when a game closes).
