@@ -134,6 +134,14 @@ namespace SteamController.Profiles.Predefined
             c.X360[settings.L5_X360.ToViGEm()] = c.Steam.BtnL5;
             c.X360[settings.R4_X360.ToViGEm()] = c.Steam.BtnR4;
             c.X360[settings.R5_X360.ToViGEm()] = c.Steam.BtnR5;
+
+            // Click the mouse at its current (real mouse-controlled) position, without
+            // touching the cursor itself - lets games with native gamepad support still
+            // get occasional mouse clicks without letting go of the controller.
+            if (settings.L4_MOUSE.ToMouseButton() is Devices.MouseController.Button l4Mouse) c.Mouse[l4Mouse] = c.Steam.BtnL4;
+            if (settings.L5_MOUSE.ToMouseButton() is Devices.MouseController.Button l5Mouse) c.Mouse[l5Mouse] = c.Steam.BtnL5;
+            if (settings.R4_MOUSE.ToMouseButton() is Devices.MouseController.Button r4Mouse) c.Mouse[r4Mouse] = c.Steam.BtnR4;
+            if (settings.R5_MOUSE.ToMouseButton() is Devices.MouseController.Button r5Mouse) c.Mouse[r5Mouse] = c.Steam.BtnR5;
         }
     }
 }
