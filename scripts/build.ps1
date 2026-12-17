@@ -1,5 +1,14 @@
 cd "$PSScriptRoot/.."
 
+# Stop the apps this solution builds, so their DLLs/EXEs aren't locked during the copy step.
+$appNames = @("SteamController", "PowerControl", "PerformanceOverlay", "FanControl", "Updater")
+$running = Get-Process -Name $appNames -ErrorAction SilentlyContinue
+if ($running) {
+    echo "Stopping running apps before build: $(($running | Select-Object -ExpandProperty Name -Unique) -join ', ')"
+    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 500
+}
+
 $configuration = "Release"
 if ($args[0]) {
     $configuration = $args[0]
