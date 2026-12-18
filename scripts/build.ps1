@@ -1,11 +1,21 @@
 cd "$PSScriptRoot/.."
 
 # Stop the apps this solution builds, so their DLLs/EXEs aren't locked during the copy step.
+# They all run elevated (requireAdministrator in their manifests), so a non-elevated
+# Stop-Process can't touch them - relaunch just that step elevated (one UAC prompt) when needed.
 $appNames = @("SteamController", "PowerControl", "PerformanceOverlay", "FanControl", "Updater")
 $running = Get-Process -Name $appNames -ErrorAction SilentlyContinue
 if ($running) {
-    echo "Stopping running apps before build: $(($running | Select-Object -ExpandProperty Name -Unique) -join ', ')"
-    $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    $names = ($running | Select-Object -ExpandProperty Name -Unique) -join ', '
+    $isElevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+    if ($isElevated) {
+        echo "Stopping running apps before build: $names"
+        $running | Stop-Process -Force -ErrorAction SilentlyContinue
+    } else {
+        echo "Stopping running apps before build (elevating, approve the UAC prompt): $names"
+        $killCmd = "Get-Process -Name " + (($appNames | ForEach-Object { "'$_'" }) -join ',') + " -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue"
+        Start-Process powershell -ArgumentList '-NoProfile','-Command',$killCmd -Verb RunAs -Wait
+    }
     Start-Sleep -Milliseconds 500
 }
 
